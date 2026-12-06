@@ -139,6 +139,7 @@
       videoFile: "./background.mp4", // 영상 변경시 여기!!!
 
       modelSize: 3.0,       // 모델의 가장 긴 변을 이 길이(m)로 자동 맞춤 (마커 버전과 같은 방식)
+      scareRotationY: 90,   // 점프스케어 동작만 따로 돌리는 각도(도). 다른 쪽을 보면 -90 / 180 / 0 으로 바꿔보기
       modelRotationY: 0,    // 모델 정면 보정(도). 등이 보이면 180, 옆이 보이면 90 / 270
       minZoom: 0.2,         // 손가락 축소 한계 (처음 크기의 배수)
       maxZoom: 5,           // 손가락 확대 한계 (처음 크기의 배수)
@@ -509,7 +510,13 @@
       const dist = distWorld * k;
 
       // 항상 사용자를 바라봄 (손가락으로 돌린 각도 e.twist 만큼 더함)
-      e.fit.rotation.y = Math.atan2(dx, dz) + THREE.MathUtils.degToRad(cfg.modelRotationY) + e.twist;
+      // 점프스케어 동작은 원본이 옆을 보고 있어서, 그 상태에서만 정면으로 보정 (전환 시간에 맞춰 부드럽게)
+      const scareRad = THREE.MathUtils.degToRad(cfg.scareRotationY);
+      const targetOffset = e.state === "scare" ? scareRad : 0;
+      const maxStep = Math.abs(scareRad) * delta / Math.max(cfg.fadeTime, 0.01);
+      e.faceOffset += THREE.MathUtils.clamp(targetOffset - e.faceOffset, -maxStep, maxStep);
+
+      e.fit.rotation.y = Math.atan2(dx, dz) + THREE.MathUtils.degToRad(cfg.modelRotationY) + e.twist + e.faceOffset;
 
       if (e.state === "idle" && dist <= cfg.runRadius) setState(e, "run");
 
@@ -542,6 +549,7 @@
         mixer: null,                       // GLB 애니메이션
         fit: null,                         // 터치로 조작할 모델 그룹
         twist: 0,                          // 손가락으로 돌린 각도
+        faceOffset: 0,                     // 점프스케어 방향 보정(부드럽게 전환)
         actions: null,                     // { idle, run, scare }
         state: "idle",                     // idle -> run -> scare
         home: null,                        // 모델의 처음 위치 (다시 시작할 때 사용)
