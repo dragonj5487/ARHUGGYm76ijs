@@ -147,8 +147,13 @@
       animIdle: "A_Huggy_SelectScreenIdle_SK_Huggy",   // 멀리서
       animRun: "A_Huggy_Run_SK_Huggy",                 // 가까워지면 달려옴
       animScare: "A_SewerHuggy_Jumpscare_SK_Huggy",    // 도착하면 점프스케어
+      scareDrop: 0.48,      // 점프스케어 동작에서 몸이 떠 있는 높이(m)만큼 내려서 바닥에 맞춤. 아직 떠 보이면 키우고, 파묻히면 줄이기
+      scareTilt: 14,        // 점프스케어 때 얼굴이 폰을 향하도록 숙이는 각도(도). 0 = 숙이지 않음, 커질수록 얼굴이 더 아래(폰 쪽)를 봄
+      scareTiltPivot: 2.0,  // 숙일 때 기준이 되는 높이(m, 바닥 기준 얼굴 높이). 이 높이는 그대로 두고 몸 아랫부분이 뒤로 빠짐
+      scareEndRatio: 0.85,  // 점프스케어 동작의 이 비율(0~1) 지점에서 멈춤. 원본은 끝에서 다시 공중으로 뛰어올라서 그 전에 정지
       runRadius: 12,        // 이 거리(m) 안으로 들어오면 달리기 시작
       runSpeed: 3,          // 달리는 속도(m/초)
+      runMinTime: 3,        // 달리는 모습을 최소 이 시간(초)만큼 보여줌. 가까이서 시작하면 허기워기를 뒤로 물려 놓고 달려오게 함. 0 = 끔
       scareDistance: 2.0,   // 이 거리(m)까지 다가오면 점프스케어
       fadeTime: 0.3,        // 애니메이션 전환 시간(초)
 
@@ -161,11 +166,13 @@
       // 상태별 소리 (mp4 파일에서 소리만 재생, 화면을 처음 터치하면 시작)
       soundIdle: "./sound_idle.mp4",     // 대기 상태일 때 나오는 소리
       soundChase: "./sound_chase.mp4",   // 달리기 + 점프스케어일 때 나오는 소리
+      soundScare: "./sound_jumpscare.mp3",   // 점프스케어가 시작될 때 한 번 나오는 효과음
+      soundScareVolume: 1.0,
       soundIdleVolume: 0.6,
       soundChaseVolume: 0.9,
 
       eyeHeight: 1.4,       // 폰을 든 높이(m) 사람의 시선값!!! 
-      lift: 0.4,            // 바닥에서 오브젝트를 띄우는 높이(m). 0 이면 바닥에 닿는다!!! 피하자!!! 파묻힐 수 있음!
+      lift: 0.1,            // 바닥에서 오브젝트를 띄우는 높이(m). 0 이면 바닥에 닿는다!!! 달리기 때 발이 살짝 내려가서 0.1 정도 권장. 아직 떠 보이면 더 줄이기
 
       panelWidth: 2.0,      // 이미지/영상 가로 길이(m)
       panelGap: 0.3,       // 영상과 이미지 사이 간격(m)
@@ -414,6 +421,13 @@
       if (!file) return null;
       const audio = new Audio(file);
       audio.loop = true;
+      // loop 속성이 안 먹는 브라우저 대비: 끝나면 반복해야 하는 상태일 때 직접 다시 재생
+      audio.addEventListener("ended", () => {
+        if (audio.loop && soundUnlocked && sounds[soundKey] === audio) {
+          audio.currentTime = 0;
+          audio.play().catch(() => {});
+        }
+      });
       audio.volume = volume;
       audio.preload = "auto";
       audio.addEventListener("error", () => console.log("소리 로딩 실패:", file));
@@ -424,6 +438,19 @@
       idle: makeSound(cfg.soundIdle, cfg.soundIdleVolume),
       chase: makeSound(cfg.soundChase, cfg.soundChaseVolume)
     };
+    // 점프스케어 효과음 (한 번만 재생)
+    const scareSfx = cfg.soundScare ? new Audio(cfg.soundScare) : null;
+    if (scareSfx) {
+      scareSfx.volume = cfg.soundScareVolume;
+      scareSfx.preload = "auto";
+      scareSfx.addEventListener("error", () => console.log("소리 로딩 실패:", cfg.soundScare));
+    }
+    function playScareSfx() {
+      if (!scareSfx || !soundUnlocked) return;
+      scareSfx.currentTime = 0;
+      scareSfx.play().catch((e) => console.log("효과음 재생 오류:", e.name));
+    }
+
     let soundUnlocked = false;
     let soundKey = "idle";      // 지금 나와야 하는 소리
 
@@ -439,6 +466,9 @@
 
     // 상태가 바뀔 때 호출: 달리기 시작 시 chase 소리는 처음부터
     function setSoundByState(state) {
+      // 가까이 다가가기 전(대기·달리기)에는 소리가 계속 반복되고, 점프스케어(가까이 도착)부터는 반복하지 않고 한 번만 끝까지 재생
+      Object.keys(sounds).forEach((k) => { if (sounds[k]) sounds[k].loop = state !== "scare"; });
+
       const next = state === "idle" ? "idle" : "chase";
       if (next === soundKey) return;
       soundKey = next;
@@ -449,6 +479,13 @@
     // 첫 터치: 두 소리를 모두 한 번 재생해 두어 이후 자동 전환이 막히지 않게 함 (iOS 대응)
     function unlockSound() {
       if (soundUnlocked) return;
+      // 효과음도 첫 터치 때 소리 없이 한 번 재생했다 멈춰 두어야 이후 자동 재생이 막히지 않음 (iOS 대응)
+      if (scareSfx && !scareSfx.dataset.unlocked) {
+        scareSfx.dataset.unlocked = "1";
+        scareSfx.muted = true;
+        scareSfx.play().then(() => { scareSfx.pause(); scareSfx.currentTime = 0; scareSfx.muted = false; })
+          .catch(() => { scareSfx.muted = false; delete scareSfx.dataset.unlocked; });
+      }
       const list = Object.keys(sounds).filter((k) => sounds[k]);
       Promise.all(list.map((k) => sounds[k].play())).then(() => {
         soundUnlocked = true;
@@ -472,6 +509,11 @@
 
     // 애니메이션 전환
     const fitWorld = new THREE.Vector3();
+    const tiltAxis = new THREE.Vector3();
+    const tiltQuat = new THREE.Quaternion();
+    const tiltUp = new THREE.Vector3();
+    const tiltTmp = new THREE.Vector3();
+    const tiltZero = new THREE.Vector3();
 
     function setState(e, next) {
       if (e.state === next || !e.actions || !e.actions[next]) return;
@@ -486,6 +528,7 @@
         e.scareDoneAt = 0;
         shakeScreen();
         vibrate();
+        playScareSfx();
       }
     }
 
@@ -495,10 +538,27 @@
       if (e.state === "scare" && e.scareDoneAt && cfg.restartDelay > 0 &&
           performance.now() - e.scareDoneAt >= cfg.restartDelay * 1000) {
         e.fit.position.copy(e.home);
+        e.tilt = 0;
+        e.tiltOff.set(0, 0, 0);
         e.twist = 0;
         e.scareDoneAt = 0;
         setState(e, "idle");
       }
+
+      // 점프스케어 마지막 구간(다시 공중으로 뛰어오르는 부분) 전에 자세를 멈춰서 땅에 서 있게 함
+      if (e.state === "scare" && !e.scareDoneAt && e.actions.scare) {
+        const a = e.actions.scare;
+        if (a.time >= a.getClip().duration * cfg.scareEndRatio) {
+          a.paused = true;
+          e.scareDoneAt = performance.now();
+        }
+      }
+
+      // 점프스케어 동작은 몸이 공중에 떠 있어서, 그 상태에서만 모델을 부드럽게 아래로 내려 바닥에 맞춤
+      const dropTarget = e.state === "scare" ? cfg.scareDrop / e.baseScale : 0;
+      const dropStep = (cfg.scareDrop / e.baseScale) * delta / Math.max(cfg.fadeTime, 0.01);
+      e.dropY += THREE.MathUtils.clamp(dropTarget - e.dropY, -dropStep, dropStep);
+      e.model.position.y = e.modelBaseY - e.dropY;
 
       e.fit.getWorldPosition(fitWorld);
       const dx = camWorld.x - fitWorld.x;
@@ -516,9 +576,36 @@
       const maxStep = Math.abs(scareRad) * delta / Math.max(cfg.fadeTime, 0.01);
       e.faceOffset += THREE.MathUtils.clamp(targetOffset - e.faceOffset, -maxStep, maxStep);
 
-      e.fit.rotation.y = Math.atan2(dx, dz) + THREE.MathUtils.degToRad(cfg.modelRotationY) + e.twist + e.faceOffset;
+      // 기울기(쿼터니언)가 회전값에 남아 쌓이지 않도록 매 프레임 x/z 회전을 0으로 되돌리고 방향만 다시 지정
+      e.fit.rotation.set(0, Math.atan2(dx, dz) + THREE.MathUtils.degToRad(cfg.modelRotationY) + e.twist + e.faceOffset, 0);
 
-      if (e.state === "idle" && dist <= cfg.runRadius) setState(e, "run");
+      // 점프스케어 때 몸을 폰 쪽으로 숙여서 얼굴이 올려다보이지 않고 폰을 향하게 함 (발 위치 기준으로 기울임)
+      const tiltTarget = e.state === "scare" ? THREE.MathUtils.degToRad(cfg.scareTilt) : 0;
+      const tiltStep = Math.abs(THREE.MathUtils.degToRad(cfg.scareTilt)) * delta / Math.max(cfg.fadeTime, 0.01);
+      e.tilt += THREE.MathUtils.clamp(tiltTarget - e.tilt, -tiltStep, tiltStep);
+      let newOff = tiltZero;
+      if (e.tilt !== 0 && distWorld > 0.001) {
+        tiltAxis.set(dz / distWorld, 0, -dx / distWorld);   // 폰 방향에 수직인 가로축
+        tiltQuat.setFromAxisAngle(tiltAxis, e.tilt);
+        e.fit.quaternion.premultiply(tiltQuat);
+        // 발 대신 얼굴 높이를 기준으로 기울이기: 기준점이 제자리에 있도록 위치를 보정
+        const h = cfg.scareTiltPivot * e.fit.scale.x / e.baseScale;
+        tiltUp.set(0, h, 0);
+        newOff = tiltTmp.copy(tiltUp).sub(tiltUp.clone().applyQuaternion(tiltQuat));
+      }
+      e.fit.position.add(newOff).sub(e.tiltOff);
+      e.tiltOff.copy(newOff);
+
+      if (e.state === "idle" && dist <= cfg.runRadius) {
+        // 이미 가까운 곳에서 시작하면 바로 덮치지 않도록, 최소 달리기 시간만큼 걸릴 거리까지 뒤로 물림 (사용자 쪽 -> 허기워기 방향)
+        const needDist = cfg.scareDistance + cfg.runSpeed * cfg.runMinTime;
+        if (cfg.runMinTime > 0 && dist < needDist && distWorld > 0.001) {
+          const back = (needDist - dist) / k;
+          e.fit.position.x -= dx / distWorld * back;
+          e.fit.position.z -= dz / distWorld * back;
+        }
+        setState(e, "run");
+      }
 
       if (e.state === "run") {
         if (dist <= cfg.scareDistance) {
@@ -550,6 +637,11 @@
         fit: null,                         // 터치로 조작할 모델 그룹
         twist: 0,                          // 손가락으로 돌린 각도
         faceOffset: 0,                     // 점프스케어 방향 보정(부드럽게 전환)
+        dropY: 0,                          // 점프스케어 높이 보정(부드럽게 전환)
+        tilt: 0,                           // 점프스케어 때 폰 쪽으로 숙인 각도(라디안, 부드럽게 전환)
+        tiltOff: new THREE.Vector3(),      // 숙일 때 위치 보정값
+        model: null,                       // 모델 본체 (높이 보정용)
+        modelBaseY: 0,
         actions: null,                     // { idle, run, scare }
         state: "idle",                     // idle -> run -> scare
         home: null,                        // 모델의 처음 위치 (다시 시작할 때 사용)
@@ -584,6 +676,8 @@
           }
 
           model.position.set(-center.x, -box.min.y, -center.z);
+          entry.model = model;
+          entry.modelBaseY = model.position.y;
 
           const fit = new THREE.Group();
           fit.scale.setScalar(o.modelSize / maxDimension);
