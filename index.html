@@ -66,7 +66,7 @@
     }
 
     #soundButton {
-      display: none;
+      display: block;
       position: fixed;
       top: 60px;
       left: 50%;
@@ -141,26 +141,24 @@
       modelSize: 3.0,       // 모델의 가장 긴 변을 이 길이(m)로 자동 맞춤 (마커 버전과 같은 방식)
       scareRotationY: 90,   // 점프스케어 동작만 따로 돌리는 각도(도). 다른 쪽을 보면 -90 / 180 / 0 으로 바꿔보기
       modelRotationY: 0,    // 모델 정면 보정(도). 등이 보이면 180, 옆이 보이면 90 / 270
-      minZoom: 0.2,         // 손가락 축소 한계 (처음 크기의 배수)
-      maxZoom: 5,           // 손가락 확대 한계 (처음 크기의 배수)
       // Huggy 애니메이션 (거리에 따라 대기 -> 달리기 -> 점프스케어)
       animIdle: "A_Huggy_SelectScreenIdle_SK_Huggy",   // 멀리서
       animRun: "A_Huggy_Run_SK_Huggy",                 // 가까워지면 달려옴
       animScare: "A_SewerHuggy_Jumpscare_SK_Huggy",    // 도착하면 점프스케어
       scareDrop: 0.48,      // 점프스케어 동작에서 몸이 떠 있는 높이(m)만큼 내려서 바닥에 맞춤. 아직 떠 보이면 키우고, 파묻히면 줄이기
-      scareTilt: 14,        // 점프스케어 때 얼굴이 폰을 향하도록 숙이는 각도(도). 0 = 숙이지 않음, 커질수록 얼굴이 더 아래(폰 쪽)를 봄
+      scareTilt: "auto",    // 점프스케어 때 얼굴이 폰을 향하도록 숙이는 각도(도). "auto" = 거리에 맞춰 자동 계산, 숫자 = 직접 지정, 0 = 숙이지 않음
       scareTiltPivot: 2.0,  // 숙일 때 기준이 되는 높이(m, 바닥 기준 얼굴 높이). 이 높이는 그대로 두고 몸 아랫부분이 뒤로 빠짐
       scareEndRatio: 0.85,  // 점프스케어 동작의 이 비율(0~1) 지점에서 멈춤. 원본은 끝에서 다시 공중으로 뛰어올라서 그 전에 정지
       runRadius: 12,        // 이 거리(m) 안으로 들어오면 달리기 시작
       runSpeed: 3,          // 달리는 속도(m/초)
       runMinTime: 3,        // 달리는 모습을 최소 이 시간(초)만큼 보여줌. 가까이서 시작하면 허기워기를 뒤로 물려 놓고 달려오게 함. 0 = 끔
-      scareDistance: 2.0,   // 이 거리(m)까지 다가오면 점프스케어
+      scareDistance: 1.0,   // 점프스케어 때 허기워기 얼굴(입)이 폰 정면 이 거리(m)에 오도록 바짝 다가옴 (작을수록 더 가까이 와서 덮침)
       fadeTime: 0.3,        // 애니메이션 전환 시간(초)
 
       // 점프스케어 연출
       shakeStrength: 14,    // 화면 흔들림 세기(px). 0 = 끔
       shakeTime: 900,       // 화면 흔들림 시간(ms)
-      vibratePattern: [200, 80, 200, 80, 400],   // 진동(ms): 진동-쉼-진동... 안드로이드 Chrome만 작동. [] = 끔
+      vibratePattern: [700, 50, 700, 50, 700, 50, 1200],   // 진동(ms): 진동-쉼-진동... 안드로이드 Chrome만 작동. [] = 끔
       restartDelay: 5,      // 점프스케어가 끝나고 처음 위치에서 다시 시작하기까지(초). 0 = 반복 안 함
 
       // 상태별 소리 (mp4 파일에서 소리만 재생, 화면을 처음 터치하면 시작)
@@ -200,7 +198,7 @@
     const textureLoader = new THREE.TextureLoader();
 
     const videoState = { id: null, video: null, texture: null, plane: null };
-    let soundEnabled = false;
+    let soundEnabled = true;     // 소리 켜기/끄기 버튼 상태 (처음에는 켜짐)
 
     const camWorld = new THREE.Vector3();
     const objWorld = new THREE.Vector3();
@@ -283,12 +281,12 @@
       videoState.video = null;
       videoState.texture = null;
       videoState.plane = null;
-      soundButton.style.display = "none";
     }
 
     function updateSoundButton() {
-      soundButton.textContent = soundEnabled ? "소리 끄기" : "소리 켜기";
+      soundButton.textContent = soundEnabled ? "🔊 소리 끄기" : "🔇 소리 켜기";
     }
+    updateSoundButton();
 
     function startVideo(entry) {
       if (videoState.id === entry.o.id) return;
@@ -298,7 +296,7 @@
       video.crossOrigin = "anonymous";
       video.src = cfg.videoFile;
       video.loop = true;
-      video.muted = !soundEnabled;   // 자동 재생을 위해 기본 음소거
+      video.muted = !(soundEnabled && soundUnlocked);   // 자동 재생을 위해 첫 터치 전에는 음소거
       video.playsInline = true;
       video.preload = "auto";
       video.setAttribute("playsinline", "");
@@ -334,8 +332,7 @@
         videoState.texture = texture;
         videoState.plane = plane;
 
-        soundButton.style.display = "block";
-        updateSoundButton();
+        applyMute();
 
         video.play().catch((error) => {
           console.log("영상 재생 오류:", error);
@@ -351,12 +348,18 @@
       video.load();
     }
 
-    soundButton.addEventListener("click", async () => {
-      if (!videoState.video) return;
+    // 소리 켜기/끄기: 대기·달리기 소리, 점프스케어 효과음, 영상 소리를 한꺼번에 켜고 끔
+    // (끌 때는 음소거만 해서, 다시 켜면 이어서 들림)
+    function applyMute() {
+      Object.values(sounds).forEach((a) => { if (a) a.muted = !soundEnabled; });
+      if (scareSfx) scareSfx.muted = !soundEnabled;
+      if (videoState.video) videoState.video.muted = !(soundEnabled && soundUnlocked);
+    }
+
+    soundButton.addEventListener("click", () => {
       soundEnabled = !soundEnabled;
-      videoState.video.muted = !soundEnabled;
       updateSoundButton();
-      try { await videoState.video.play(); } catch (e) { console.log("영상 재생 오류:", e); }
+      applyMute();
     });
 
     function updateVideoTarget() {
@@ -483,12 +486,13 @@
       if (scareSfx && !scareSfx.dataset.unlocked) {
         scareSfx.dataset.unlocked = "1";
         scareSfx.muted = true;
-        scareSfx.play().then(() => { scareSfx.pause(); scareSfx.currentTime = 0; scareSfx.muted = false; })
-          .catch(() => { scareSfx.muted = false; delete scareSfx.dataset.unlocked; });
+        scareSfx.play().then(() => { scareSfx.pause(); scareSfx.currentTime = 0; scareSfx.muted = !soundEnabled; })
+          .catch(() => { scareSfx.muted = !soundEnabled; delete scareSfx.dataset.unlocked; });
       }
       const list = Object.keys(sounds).filter((k) => sounds[k]);
       Promise.all(list.map((k) => sounds[k].play())).then(() => {
         soundUnlocked = true;
+        applyMute();
         applySound();
       }).catch((e) => {
         console.log("소리 재생 대기:", e.name);
@@ -514,6 +518,7 @@
     const tiltUp = new THREE.Vector3();
     const tiltTmp = new THREE.Vector3();
     const tiltZero = new THREE.Vector3();
+    const jawWorld = new THREE.Vector3();
 
     function setState(e, next) {
       if (e.state === next || !e.actions || !e.actions[next]) return;
@@ -577,11 +582,19 @@
       e.faceOffset += THREE.MathUtils.clamp(targetOffset - e.faceOffset, -maxStep, maxStep);
 
       // 기울기(쿼터니언)가 회전값에 남아 쌓이지 않도록 매 프레임 x/z 회전을 0으로 되돌리고 방향만 다시 지정
-      e.fit.rotation.set(0, Math.atan2(dx, dz) + THREE.MathUtils.degToRad(cfg.modelRotationY) + e.twist + e.faceOffset, 0);
+      // 점프스케어에 들어가면 그 순간 폰을 향한 방향으로 고정 (움직이는 폰을 계속 따라 돌면 얼굴 위치 보정이 흔들림)
+      if (e.state !== "scare") e.scareYaw = null;
+      else if (e.scareYaw === null) e.scareYaw = Math.atan2(dx, dz);
+      const yaw = e.scareYaw !== null ? e.scareYaw : Math.atan2(dx, dz);
+      e.fit.rotation.set(0, yaw + THREE.MathUtils.degToRad(cfg.modelRotationY) + e.twist + e.faceOffset, 0);
 
       // 점프스케어 때 몸을 폰 쪽으로 숙여서 얼굴이 올려다보이지 않고 폰을 향하게 함 (발 위치 기준으로 기울임)
-      const tiltTarget = e.state === "scare" ? THREE.MathUtils.degToRad(cfg.scareTilt) : 0;
-      const tiltStep = Math.abs(THREE.MathUtils.degToRad(cfg.scareTilt)) * delta / Math.max(cfg.fadeTime, 0.01);
+      // 자동: 얼굴 높이와 폰 높이 차이, 현재 거리로 폰을 정면으로 보는 각도 계산 (가까울수록 더 숙임, 최대 45도)
+      const tiltDeg = cfg.scareTilt === "auto"
+        ? Math.min(45, THREE.MathUtils.radToDeg(Math.atan2(Math.max(cfg.scareTiltPivot - cfg.eyeHeight, 0), Math.max(dist, 0.3))))
+        : Number(cfg.scareTilt) || 0;
+      const tiltTarget = e.state === "scare" ? THREE.MathUtils.degToRad(tiltDeg) : 0;
+      const tiltStep = Math.max(Math.abs(tiltTarget), 0.2) * delta / Math.max(cfg.fadeTime, 0.01);
       e.tilt += THREE.MathUtils.clamp(tiltTarget - e.tilt, -tiltStep, tiltStep);
       let newOff = tiltZero;
       if (e.tilt !== 0 && distWorld > 0.001) {
@@ -596,6 +609,20 @@
       e.fit.position.add(newOff).sub(e.tiltOff);
       e.tiltOff.copy(newOff);
 
+      // 점프스케어 때 얼굴(턱)을 폰 바로 정면, scareDistance 거리에 오도록 부드럽게 맞춤
+      // (원본 동작이 옆으로 치우쳐 있어서 얼굴이 화면 가장자리로 잘리는 것을 막음)
+      if (e.state === "scare" && e.jaw && distWorld > 0.001) {
+        e.jaw.getWorldPosition(jawWorld);
+        const ux = -Math.sin(e.scareYaw), uz = -Math.cos(e.scareYaw);   // 폰 -> 허기워기 방향 (점프스케어 시작 때 고정)
+        const jx = jawWorld.x - camWorld.x, jz = jawWorld.z - camWorld.z;
+        const forward = jx * ux + jz * uz;                  // 정면 방향 거리
+        const lateral = jx * uz - jz * ux;                  // 좌우 치우친 정도
+        const errF = cfg.scareDistance / k - forward;
+        const gain = Math.min(0.5, delta * 6);               // 한 프레임 늦게 측정되므로 너무 세게 당기지 않음
+        e.fit.position.x += (errF * ux - lateral * uz) * gain;
+        e.fit.position.z += (errF * uz + lateral * ux) * gain;
+      }
+
       if (e.state === "idle" && dist <= cfg.runRadius) {
         // 이미 가까운 곳에서 시작하면 바로 덮치지 않도록, 최소 달리기 시간만큼 걸릴 거리까지 뒤로 물림 (사용자 쪽 -> 허기워기 방향)
         const needDist = cfg.scareDistance + cfg.runSpeed * cfg.runMinTime;
@@ -608,11 +635,11 @@
       }
 
       if (e.state === "run") {
-        if (dist <= cfg.scareDistance) {
+        if (dist <= cfg.scareDistance + 0.5 + 0.02) {   // 0.02 = 부동소수점 오차 여유
           setState(e, "scare");
         } else if (distWorld > 0.001) {
           // 사용자 쪽으로 이동 (점프스케어 거리를 넘지 않도록), 실제 m/초 기준
-          const step = Math.min(cfg.runSpeed * delta, dist - cfg.scareDistance) / k;
+          const step = Math.min(cfg.runSpeed * delta, dist - (cfg.scareDistance + 0.5)) / k;
           e.fit.position.x += dx / distWorld * step;
           e.fit.position.z += dz / distWorld * step;
         }
@@ -641,6 +668,8 @@
         tilt: 0,                           // 점프스케어 때 폰 쪽으로 숙인 각도(라디안, 부드럽게 전환)
         tiltOff: new THREE.Vector3(),      // 숙일 때 위치 보정값
         model: null,                       // 모델 본체 (높이 보정용)
+        scareYaw: null,                    // 점프스케어 시작 때의 방향 (그 뒤로는 방향을 고정해서 위치 보정이 흔들리지 않게 함)
+        jaw: null,                         // 얼굴(턱) 뼈대: 점프스케어 때 폰 정면에 맞추는 기준
         modelBaseY: 0,
         actions: null,                     // { idle, run, scare }
         state: "idle",                     // idle -> run -> scare
@@ -677,6 +706,7 @@
 
           model.position.set(-center.x, -box.min.y, -center.z);
           entry.model = model;
+          model.traverse((b) => { if (b.isBone && /head_jaw/i.test(b.name) && !entry.jaw) entry.jaw = b; });
           entry.modelBaseY = model.position.y;
 
           const fit = new THREE.Group();
@@ -879,174 +909,7 @@
 
     }
 
-    // ===== 터치 조작 =====
-    // 한 손가락: 모델 / 이미지 / 영상 각각 이동
-    // 두 손가락(모델 위): 벌리기·오므리기 = 확대·축소, 비틀기 = 회전
-    const raycaster = new THREE.Raycaster();
-    const pointerNdc = new THREE.Vector2();
-    const dragPlane = new THREE.Plane();
-    const dragPoint = new THREE.Vector3();
-    const planeNormal = new THREE.Vector3();
-    const hitBox = new THREE.Box3();
-    const pointers = new Map();   // pointerId -> { x, y }
-    let drag = null;              // 한 손가락 이동 상태
-    let gesture = null;           // 두 손가락 확대/회전 상태
-
-    // 화면 좌표 -> 카메라에서 나가는 광선
-    function setRay(x, y) {
-      pointerNdc.set(
-        (x / window.innerWidth) * 2 - 1,
-        -(y / window.innerHeight) * 2 + 1
-      );
-      app.camera.updateMatrixWorld();
-      raycaster.setFromCamera(pointerNdc, app.camera);
-    }
-
-    // 터치한 대상 찾기: { entry, type: "model" | "image" | "video", object }
-    function pickTarget(x, y) {
-      setRay(x, y);
-
-      // 1) 실제 형태에 닿은 것 중 가장 가까운 대상
-      let best = null;
-      active.forEach((e) => {
-        e.root.updateWorldMatrix(true, true);
-        [["model", e.fit], ["image", e.imagePlane], ["video", e.videoPlane]].forEach(([type, object]) => {
-          if (!object) return;
-          const hit = raycaster.intersectObject(object, true)[0];
-          if (hit && (!best || hit.distance < best.distance)) {
-            best = { entry: e, type, object, distance: hit.distance };
-          }
-        });
-      });
-      if (best) return best;
-
-      // 2) 아무것도 안 닿았으면 모델을 감싼 상자로 넉넉하게 판정 (날개 사이 빈 곳 등)
-      active.forEach((e) => {
-        if (best || !e.fit) return;
-        hitBox.setFromObject(e.fit);
-        if (raycaster.ray.intersectsBox(hitBox)) best = { entry: e, type: "model", object: e.fit };
-      });
-      return best;
-    }
-
-    function startDrag(pointerId, x, y) {
-      const target = pickTarget(x, y);
-      if (!target) return;
-
-      // 대상 중심 깊이에서 화면과 평행한 이동 평면
-      hitBox.setFromObject(target.object);
-      const center = hitBox.getCenter(new THREE.Vector3());
-      app.camera.getWorldDirection(planeNormal);
-      dragPlane.setFromNormalAndCoplanarPoint(planeNormal, center);
-      if (!raycaster.ray.intersectPlane(dragPlane, dragPoint)) return;
-
-      // 잡는 순간 대상이 튀지 않도록 차이 저장
-      const offset = target.object.getWorldPosition(new THREE.Vector3()).sub(dragPoint);
-
-      drag = { ...target, pointerId, offset };
-    }
-
-    // 두 손가락 사이의 거리와 각도
-    function getTwoFinger() {
-      const [a, b] = Array.from(pointers.values());
-      return {
-        distance: Math.hypot(b.x - a.x, b.y - a.y),
-        angle: Math.atan2(b.y - a.y, b.x - a.x)
-      };
-    }
-
-    function startGesture() {
-      const [a, b] = Array.from(pointers.values());
-
-      // 두 손가락 중 하나 또는 가운데 지점이 모델 위면 모델 조작
-      const target = [a, b, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }]
-        .map((p) => pickTarget(p.x, p.y))
-        .find((t) => t && t.type === "model");
-      if (!target) return;
-
-      const start = getTwoFinger();
-      gesture = {
-        entry: target.entry,
-        startDistance: Math.max(start.distance, 1),
-        startScale: target.entry.fit.scale.x,
-        lastAngle: start.angle
-      };
-    }
-
-    function updateGesture() {
-      const e = gesture.entry;
-      const now = getTwoFinger();
-
-      // 확대 / 축소
-      e.fit.scale.setScalar(THREE.MathUtils.clamp(
-        gesture.startScale * now.distance / gesture.startDistance,
-        e.baseScale * cfg.minZoom,
-        e.baseScale * cfg.maxZoom
-      ));
-
-      // 회전 (세로축 기준, -180~180도 경계에서 튀지 않도록 보정)
-      let turn = now.angle - gesture.lastAngle;
-      turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-      e.twist -= turn;
-      gesture.lastAngle = now.angle;
-    }
-
-    window.addEventListener("pointerdown", (ev) => {
-      if (!app || ev.target.closest("button")) return;
-
-      // 새 터치가 시작되면 남아 있던 기록 정리
-      if (ev.isPrimary) { pointers.clear(); drag = null; gesture = null; }
-      if (pointers.size >= 2) return;
-
-      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-
-      if (pointers.size === 1) {
-        startDrag(ev.pointerId, ev.clientX, ev.clientY);
-      } else {
-        drag = null;      // 두 손가락이 되면 이동 중지
-        startGesture();
-      }
-    });
-
-    window.addEventListener("pointermove", (ev) => {
-      if (!pointers.has(ev.pointerId)) return;
-      ev.preventDefault();
-      pointers.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
-
-      if (gesture) {
-        if (gesture.entry.disposed) { gesture = null; return; }
-        if (pointers.size === 2) updateGesture();
-        return;
-      }
-
-      if (!drag || ev.pointerId !== drag.pointerId) return;
-      // 이동 중 대상이 제거되면(영상 교체 등) 중지
-      if (drag.entry.disposed || !drag.object.parent) { drag = null; return; }
-
-      setRay(ev.clientX, ev.clientY);
-      if (!raycaster.ray.intersectPlane(dragPlane, dragPoint)) return;
-
-      dragPoint.add(drag.offset);
-      drag.object.parent.updateWorldMatrix(true, false);
-      drag.object.parent.worldToLocal(dragPoint);
-
-      if (drag.type === "model") {
-        drag.object.position.copy(dragPoint);
-      } else {
-        // 패널은 기본 위치와의 차이를 저장 (영상이 다시 만들어져도 유지)
-        drag.entry.moved[drag.type].copy(dragPoint).sub(drag.object.userData.base);
-        layoutPanels(drag.entry);
-      }
-    }, { passive: false });
-
-    function endPointer(ev) {
-      if (!pointers.delete(ev.pointerId)) return;
-      // 손가락 하나만 남아도 이동으로 이어지지 않게 해서 튐 방지
-      drag = null;
-      gesture = null;
-    }
-    window.addEventListener("pointerup", endPointer);
-    window.addEventListener("pointercancel", endPointer);
+    // 터치로 오브젝트를 옮기거나 확대·회전하는 기능은 없음 (화면을 처음 터치하면 소리만 시작됨)
 
 
     startAR();
